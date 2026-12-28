@@ -1,0 +1,47 @@
+[importlinter]
+root_package = sermon_crawler
+
+[importlinter:contract:domain-is-pure]
+name = The domain imports no other first-party module (spec section 4)
+type = forbidden
+source_modules =
+    sermon_crawler.domain
+forbidden_modules =
+    sermon_crawler.sources
+    sermon_crawler.archive
+    sermon_crawler.storage
+    sermon_crawler.app
+    sermon_crawler.clock
+    sermon_crawler.issues
+    sermon_crawler.config
+    sermon_crawler.http
+    sermon_crawler.cli
+# Third-party imports are policed by tests/fitness/test_domain_purity.py, which asserts
+# the standard-library allowlist the spec states instead of a denylist that rots.
+
+[importlinter:contract:adapters-never-import-app]
+name = Adapters never import the application layer (spec section 4)
+type = forbidden
+source_modules =
+    sermon_crawler.sources
+    sermon_crawler.storage
+    sermon_crawler.archive
+forbidden_modules =
+    sermon_crawler.app
+    sermon_crawler.cli
+
+[importlinter:contract:app-never-imports-cli]
+name = The application layer never imports the CLI (spec section 4)
+type = forbidden
+source_modules =
+    sermon_crawler.app
+forbidden_modules =
+    sermon_crawler.cli
+
+[importlinter:contract:adapters-are-independent]
+name = Adapters never import each other (extension spec section 5)
+type = independence
+modules =
+    sermon_crawler.sources.loud
+    sermon_crawler.sources.rock
+# M5 adds sermon_crawler.sources.podcast here.

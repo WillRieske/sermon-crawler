@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        # Windows is the target platform (path limits, file locking). Linux catches code
+        # that only works because Windows' filesystem is case-insensitive.
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format check
+        run: uv run ruff format --check .
+      - name: Layer contracts
+        run: uv run lint-imports
+      - name: Type check
+        run: uv run mypy
+      - name: Tests
+        run: uv run pytest -n auto --no-testmon -m "not live"
+      - name: Fitness functions ran and none was skipped
+        # tests/fitness/conftest.py turns a skip into a failure, so a green step means every
+        # fitness function (including every error-row check) actually executed. The one
+        # exception is the leak check: CI has no churches.toml, so it skips there by design
+        # (it runs on every developer commit through the pre-commit hook).
+        run: uv run pytest tests/fitness/ -n auto --no-testmon -q
+
+  version-tag:
+    # Release tags only: the tag must name the version src/sermon_crawler/__init__.py holds, so the two can't drift.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Tag matches the src/sermon_crawler/__init__.py version
+        run: |
+          manifest=$(sed -nE 's/^__version__ = "(.*)"$/\1/p' src/sermon_crawler/__init__.py)
+          if [ "v${manifest}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match src/sermon_crawler/__init__.py version ${manifest}." >&2
+            exit 1
+          fi

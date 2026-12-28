@@ -1,0 +1,4 @@
+# Copied into every worktree Claude Code creates (gitignored files only).
+# The testmon cache: without it, a new worktree's first commit-gate run is the
+# whole suite (see "Testmon in worktrees" in the project's development notes).
+.testmondata*

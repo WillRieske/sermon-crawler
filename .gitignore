@@ -1,0 +1,30 @@
+.env
+.env.*
+!.env.example
+dist/
+build/
+*.egg-info/
+.claude/settings.local.json
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.import_linter_cache/
+.testmondata*
+sermons/
+# pytest-gremlins' working files; the committed evidence lives in docs/mutation/.
+coverage/
+.coverage
+.coverage.*
+.coveragerc.gremlins
+
+# The user's own churches and real-site captures (extension spec section 8.1).
+churches.toml
+local/
+
+# Local review notes and agent working files.
+reviews/
+.superpowers/
+.claude/worktrees/

@@ -1,0 +1,6 @@
+# Tracked paths still allowed to name a church from churches.toml (extension spec 8.2).
+# The leak-guard test fails when an entry here no longer names one, so this list can only
+# shrink. It was emptied when 0.3.0 was published; M6 deletes this file. Never add a path to
+# make a leak pass: fix the file instead. Each entry is `path<TAB>fingerprints`: short hashes
+# of the needles the file may hit (so no church name appears here); a file naming any other
+# church fails.

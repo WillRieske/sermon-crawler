@@ -1,0 +1,111 @@
+[project]
+name = "sermon-crawler"
+dynamic = ["version"]
+description = "Download, tag, index, and archive church sermon recordings"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+    "pydantic>=2.9",
+    "selectolax>=0.3.21,<1",
+    "mutagen>=1.47",
+    "structlog>=24.4",
+    "psutil>=6.0",
+    "python-dotenv>=1.0",
+]
+
+[project.urls]
+Repository = "https://github.com/WillRieske/sermon-crawler"
+
+[project.scripts]
+sermons = "sermon_crawler.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-xdist>=3.8",
+    "pytest-testmon>=2.2.0",
+    "hypothesis>=6.119",
+    "import-linter>=2.1",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "pre-commit>=4.0",
+    "pytest-gremlins>=1.9.0",
+    "types-psutil>=6.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/sermon_crawler/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sermon_crawler"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+# docs/ holds specs and plans with illustrative code fences, not code to lint.
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "RUF", "D2", "D4"]
+ignore = ["D401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests", "scripts"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Do not fail if mypy cannot resolve mutagen's imports (a safety net: mutagen is marked typed,
+# but many of its functions carry no annotations - see the next override).
+module = ["mutagen", "mutagen.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# mutagen's functions are untyped, so calling them trips disallow_untyped_calls; relax that
+# check only for the modules that call mutagen.
+module = [
+  "sermon_crawler.storage.tagger",
+  "tests.storage.test_tagger",
+  "tests.app.test_run_downloads",
+  "tests.test_live",
+]
+disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+# pytest fixtures and hypothesis's @given are untyped at the library boundary.
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Lets tests import shared helpers as `tests.fakes`, `tests.factories`.
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# --testmon is a developer-invoked shortcut: bare `pytest` runs only the tests testmon
+# believes the diff affects. Any run whose result is trusted as a safety net (the gate
+# below, CI, "did the suite pass?") MUST pass `--no-testmon`. The fitness tests read the
+# spec and the source tree as text, which testmon cannot track, so they always run in full
+# (see .claude/gate.json).
+addopts = "-ra --strict-markers --testmon"
+markers = [
+    "live: talks to the real church site; opt-in, never part of the gate (spec section 8)",
+    "local_config: reads the developer's own churches.toml; skips without one, as in CI",
+]
+
+[tool.pytest-gremlins]
+# Mutation testing is scoped to the pure core (spec section 8) and run on demand.
+paths = ["src/sermon_crawler/domain"]

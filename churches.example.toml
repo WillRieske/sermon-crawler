@@ -1,0 +1,28 @@
+## The churches sermon-crawler downloads from. Copy this file to churches.toml (git ignores
+## that file) and uncomment an example, or let `sermons add <url>` write the entry for you.
+##
+## Each [churches.<slug>] table is one church. The slug names it on the command line
+## (`sermons fetch --church <slug>`) and keys its downloads and catalog cache, so keep a
+## church's slug unchanged once you have downloaded from it: a new slug starts its library
+## over. A slug is lowercase letters and digits with single hyphens between words.
+##
+##   name     shown in the tags, and the name of the church's folder in the library
+##   url      the church website's address
+##   adapter  the platform the website runs; each example below is one adapter
+
+## A WordPress site with the Loud sermons plugin. This adapter has no options.
+# [churches.grace-fellowship]
+# name = "Grace Fellowship"
+# url = "https://grace.example.org"
+# adapter = "loud-wordpress"
+
+## A Rock RMS site. Sermons from Rock sites can be fetched from M4; until then the entry
+## loads and lists, and `sermons fetch` for it stops with a message. Every option is
+## optional, and the defaults match the observed site.
+# [churches.hope-chapel]
+# name = "Hope Chapel"
+# url = "https://hope.example.org"
+# adapter = "rock-rms"
+# [churches.hope-chapel.options]
+# listing_path = "/sermons"
+# page_param = "Page"

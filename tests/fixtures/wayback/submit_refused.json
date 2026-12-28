@@ -1,0 +1,1 @@
+{"status": "error", "status_ext": "error:user-session-limit", "message": "User has reached the limit of concurrent active capture sessions."}

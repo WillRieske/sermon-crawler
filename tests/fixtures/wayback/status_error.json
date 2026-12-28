@@ -1,0 +1,1 @@
+{"status": "error", "exception": "[Errno -2] Name or service not known", "status_ext": "error:invalid-host-resolution", "job_id": "00000000-0000-4000-8000-000000000003", "message": "Couldn't resolve host for http://host1.example.net", "resources": []}

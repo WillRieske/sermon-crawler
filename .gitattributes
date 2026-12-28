@@ -1,0 +1,3 @@
+* text=auto
+# Captured HTML must stay byte-identical to what the site served.
+tests/fixtures/** -text
