@@ -403,13 +403,19 @@ test alongside E48.
 - `tests/fitness/test_no_church_leaks.py` reads `churches.toml`. For each church it builds
   needles: the slug, the name, and the URL's host without `www.`, matched case-insensitively.
   It scans every path from `git ls-files` (both path and content) and fails on any hit.
-- With no `churches.toml`, it fails outside CI (a missing config is never a silent pass) and
-  skips in CI (`CI=true`), where no private config exists.
+- Needles come from every config that exists (`SERMONS_CONFIG`, the repo's `churches.toml`,
+  the main checkout's). With none, with a `SERMONS_CONFIG` that is not a file, or with a config
+  that yields no needles, the check fails, in CI too. The pytest test runs the same `main()`
+  and skips only in CI (`CI=true`) when no config exists, where no private config exists.
+- Matching reads text as a person would: HTML entities, URL and JSON `\uXXXX` escapes are
+  undone, tags are ignored, `&` also reads "and", a leading "St" also reads "Saint", and each
+  file is read as UTF-8, cp1252, UTF-16 and UTF-32.
 - A pre-commit hook runs the same check on staged files.
 - **Baseline ratchet:** M3 starts with many legitimate hits (M1 fixtures, docs). A baseline
   file `tests/fitness/leak_baseline.txt` lists the paths allowed to contain needles. The
   baseline is exempt from scanning. The test fails both on hits outside the baseline and on
-  baseline entries that no longer have hits, so the list can only shrink. M6 empties it and
+  baseline entries that no longer have hits, so the list can only shrink; an entry new or widened
+  against `HEAD` (empty when `HEAD` has no baseline) is refused. M6 empties it and
   deletes it.
 
 ### 8.3 Synthetic fixtures (M6)

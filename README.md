@@ -147,11 +147,18 @@ path or content names one of your churches (its slug, name, or website host). Fi
 already did when the guard arrived are listed in `tests/fitness/leak_baseline.txt`. An entry
 that no longer names a church must be removed, so the list only shrinks.
 
-Without a `churches.toml` (or `SERMONS_CONFIG`), the leak test and the `leak-guard`
-pre-commit hook fail on purpose outside CI, so a missing config is never a silent pass. In CI
-(`CI=true`) the test skips, so CI cannot catch a church name; only a local run with your own
-config does. Before committing, create your own `churches.toml` (for example with
-`sermons add`). Do not set `CI=true` locally.
+Every config that exists counts: `SERMONS_CONFIG`, the repo's `churches.toml`, and the main
+checkout's, so a smaller `SERMONS_CONFIG` never hides a church. Without any config, with a
+`SERMONS_CONFIG` that is not a file, or with a config that names no churches, the hook fails on
+purpose, even under `CI=true`, so a missing config is never a silent pass. The full-tree leak
+test runs the same check as the hook, including the baseline growth check, and skips in CI
+(`CI=true`) only when there is no config, so CI cannot catch a church name; only a local run
+with your own config does. Before committing, create your own `churches.toml` (for example with
+`sermons add`).
+
+The guard also finds a name written as an HTML entity, in URL or JSON `\uXXXX` escapes, split
+by HTML tags, with `&` as "and", with a leading "St." as "Saint", and in files encoded as
+cp1252, UTF-16 or UTF-32.
 
 ## License
 
