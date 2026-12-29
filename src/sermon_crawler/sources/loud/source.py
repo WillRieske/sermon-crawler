@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
+from selectolax.parser import HTMLParser
 
 from sermon_crawler.clock import Clock
 from sermon_crawler.config import API_PAGE_SIZE, SITE_CONCURRENCY
@@ -61,6 +62,7 @@ class _Pending:
 class _SeriesDates:
     url: str
     dates: dict[str, dt.date]
+    unreadable: dict[str, str]  # sermon URL -> the date text the series page shows
     failure: str | None
 
 
@@ -70,6 +72,13 @@ def _canonical_or_raw(link: str) -> str:
         return canonical_page_url(link)
     except Exception:
         return link
+
+
+def _plain_title(rendered: str) -> str:
+    """``title.rendered`` as plain text: tags removed, entities decoded."""
+    if "<" not in rendered and "&" not in rendered:
+        return rendered
+    return HTMLParser(f"<body>{rendered}</body>").text().strip()
 
 
 def _log_unexpected(log: IssueLog, exc: Exception, sermon_id: str, url: str) -> None:
@@ -132,13 +141,15 @@ class LoudWordPressSource:
         pending = [p for p in (self._safely(api, terms, log) for api in api_sermons) if p]
         series = {p.series.url: p.series for p in pending}
         listed: dict[str, dt.date] = {}
+        unreadable: dict[str, str] = {}
         failures: dict[str, str] = {}
         for result in await asyncio.gather(*(self._series_dates(s) for s in series.values())):
             listed.update(result.dates)
+            unreadable.update(result.unreadable)
             if result.failure is not None:
                 failures[result.url] = result.failure
         dated = await asyncio.gather(
-            *(self._safely_dated(p, listed, failures, log) for p in pending)
+            *(self._safely_dated(p, listed, unreadable, failures, log) for p in pending)
         )
         drafts = [draft for draft in dated if draft is not None]
         return CatalogBuild(
@@ -148,7 +159,7 @@ class LoudWordPressSource:
     async def resolve_audio_url(self, sermon: Sermon) -> str:
         """Return the sermon's mp3 URL; raise NoAudio if its page has none."""
         response = await self._get(sermon.page_url)
-        url = parse_audio_url(response.text)
+        url = parse_audio_url(response.text, sermon.page_url)
         if url is None:
             msg = f"no <audio> source on {sermon.page_url}"
             raise NoAudio(msg)
@@ -157,11 +168,11 @@ class LoudWordPressSource:
     async def series_listing(self, series: Series) -> frozenset[str]:
         """The sermon page URLs the live series page lists (spec section 5, step 6)."""
         response = await self._get(series.url)
-        return self.parse_series_listing(response.text)
+        return self.parse_series_listing(response.text, series.url)
 
-    def parse_series_listing(self, html: str) -> frozenset[str]:
+    def parse_series_listing(self, html: str, base_url: str = "") -> frozenset[str]:
         """The canonical sermon URLs on a series page, live or from a snapshot."""
-        return frozenset(item.url for item in parse_series_items(html))
+        return frozenset(item.url for item in parse_series_items(html, base_url))
 
     async def _get(self, url: str, params: dict[str, str | int] | None = None) -> httpx.Response:
         async with self._gate:
@@ -173,18 +184,36 @@ class LoudWordPressSource:
         url = f"{self.church.base_url}{API_PREFIX}/{endpoint}"
         items: list[Any] = []
         page, pages = 1, 1
+        counted = False  # True once a response has said how many pages there are
+        previous: list[Any] | None = None
         while page <= pages:
             params: dict[str, str | int] = {
                 "per_page": self._page_size,
                 "page": page,
                 "_fields": fields,
             }
-            response = await self._get(url, params)
-            pages = int(response.headers.get("X-WP-TotalPages", "1"))
+            try:
+                response = await self._get(url, params)
+            except httpx.HTTPStatusError as exc:
+                # Without X-WP-TotalPages, a full last page is followed by one past the end,
+                # which WordPress answers with HTTP 400.
+                if exc.response.status_code == 400 and page > 1 and not counted:
+                    break
+                raise
             batch = response.json()
             if not isinstance(batch, list):
                 msg = f"{endpoint} page {page} is not a JSON list"
                 raise ValueError(msg)
+            total = response.headers.get("X-WP-TotalPages")
+            if total is not None:
+                pages, counted = int(total), True
+            else:
+                # A proxy may strip the header: keep paging until a short or empty page.
+                if batch and batch == previous:
+                    msg = f"{endpoint} page {page} repeats page {page - 1}; paging would not end"
+                    raise ValueError(msg)
+                pages = page + 1 if len(batch) >= self._page_size else page
+            previous = batch
             items.extend(batch)
             page += 1
         return items
@@ -251,11 +280,16 @@ class LoudWordPressSource:
     async def _series_dates(self, series: Series) -> _SeriesDates:
         try:
             response = await self._get(series.url)
-            items = parse_series_items(response.text)
+            items = parse_series_items(response.text, series.url)
         except Exception as exc:  # E11: any failure on one series page degrades to the fallback
             failure = f"series page {series.url} failed ({type(exc).__name__})"
-            return _SeriesDates(series.url, {}, failure)
-        return _SeriesDates(series.url, {i.url: i.date for i in items if i.date is not None}, None)
+            return _SeriesDates(series.url, {}, {}, failure)
+        return _SeriesDates(
+            series.url,
+            {i.url: i.date for i in items if i.date is not None},
+            {i.url: i.unreadable_date for i in items if i.unreadable_date is not None},
+            None,
+        )
 
     def _safely(self, api: ApiSermon, terms: _Terms, log: IssueLog) -> _Pending | None:
         """`_pending`, but an unexpected exception drops this sermon, not the catalog (E32)."""
@@ -269,12 +303,13 @@ class LoudWordPressSource:
         self,
         pending: _Pending,
         listed: dict[str, dt.date],
+        unreadable: dict[str, str],
         failures: dict[str, str],
         log: IssueLog,
     ) -> SermonDraft | None:
         """`_dated`, but an unexpected exception drops this sermon, not the catalog (E32)."""
         try:
-            return await self._dated(pending, listed, failures, log)
+            return await self._dated(pending, listed, unreadable, failures, log)
         except Exception as exc:  # E32
             _log_unexpected(log, exc, str(pending.api.id), pending.url)
             return None
@@ -283,14 +318,21 @@ class LoudWordPressSource:
         self,
         pending: _Pending,
         listed: dict[str, dt.date],
+        unreadable: dict[str, str],
         failures: dict[str, str],
         log: IssueLog,
     ) -> SermonDraft | None:
         date = listed.get(pending.url)
         if date is None:
-            reason = failures.get(
-                pending.series.url, f"the sermon is not listed on {pending.series.url}"
-            )
+            if pending.url in unreadable:
+                reason = (
+                    f"{pending.series.url} lists the sermon, but its date "
+                    f"{unreadable[pending.url]!r} did not parse"
+                )
+            else:
+                reason = failures.get(
+                    pending.series.url, f"the sermon is not listed on {pending.series.url}"
+                )
             try:
                 response = await self._get(pending.url)
                 date = parse_sermon_page_date(response.text)
@@ -314,7 +356,7 @@ class LoudWordPressSource:
             church=self.church,
             id=str(pending.api.id),
             slug=pending.api.slug,
-            title=html.unescape(pending.api.title.rendered),
+            title=_plain_title(pending.api.title.rendered),
             date=date,
             published=pending.api.date,
             series=pending.series,

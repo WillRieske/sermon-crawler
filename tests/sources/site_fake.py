@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +52,10 @@ class SiteFake:
     pages: dict[str, str] = field(default_factory=dict)
     failures: dict[str, int] = field(default_factory=dict)
     requests: list[str] = field(default_factory=list)
+    api_queries: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    overrides: dict[str, Callable[[httpx.Request], httpx.Response]] = field(default_factory=dict)
+    send_total_pages: bool = True
+    reject_out_of_range: bool = False  # answer HTTP 400 for a page past the end, like WordPress
     hold: int = 0
     in_flight: int = 0
     max_in_flight: int = 0
@@ -120,17 +125,25 @@ class SiteFake:
     def _respond(self, request: httpx.Request) -> httpx.Response:
         url = f"{request.url.scheme}://{request.url.host}{request.url.path}"
         self.requests.append(url)
+        if url in self.overrides:
+            return self.overrides[url](request)
         if url in self.failures:
             return httpx.Response(self.failures[url])
         if request.url.path.startswith(API):
             items = self.endpoints[request.url.path.removeprefix(API)]
             per_page = int(request.url.params["per_page"])
             page = int(request.url.params["page"])
+            self.api_queries.append(
+                (request.url.path.removeprefix(API), dict(request.url.params.items()))
+            )
             pages = max(1, math.ceil(len(items) / per_page))
+            if self.reject_out_of_range and page > pages:
+                return httpx.Response(400, json={"code": "rest_post_invalid_page_number"})
+            headers = {"X-WP-Total": str(len(items))}
+            if self.send_total_pages:
+                headers["X-WP-TotalPages"] = str(pages)
             return httpx.Response(
-                200,
-                json=items[(page - 1) * per_page : page * per_page],
-                headers={"X-WP-Total": str(len(items)), "X-WP-TotalPages": str(pages)},
+                200, json=items[(page - 1) * per_page : page * per_page], headers=headers
             )
         if url in self.pages:
             return httpx.Response(200, text=self.pages[url])

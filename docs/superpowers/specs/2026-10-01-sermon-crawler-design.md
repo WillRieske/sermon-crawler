@@ -70,7 +70,7 @@ Out of scope (YAGNI):
 These facts drive the design and are captured in test fixtures.
 
 - **WordPress REST API** at `/wp-json/wp/v2/`:
-  - `loud_sermon` (paginated, `per_page` up to 100, `X-WP-Total` header) gives `id`, `slug`,
+  - `loud_sermon` (paginated, `per_page` up to 100, `X-WP-Total` and `X-WP-TotalPages` headers; when a proxy strips `X-WP-TotalPages`, paging goes on until a short or empty page, or HTTP 400 past the end) gives `id`, `slug`,
     `link`, `title.rendered` (HTML-escaped), publish `date`, and term-id lists
     `loud_sermon_series`, `loud_sermon_speaker`, `loud_sermon_passage`.
   - `loud_sermon_series`, `loud_sermon_speaker`, `loud_sermon_passage` give id → `name`, `slug`.
@@ -78,7 +78,10 @@ These facts drive the design and are captured in test fixtures.
 - **Series pages** (`/sermons/series/<slug>/`) list every sermon in the series on one page, with
   no pagination, even for the largest series. Each item is a
   `.loud_sermons_item_title` block containing `.loud_sermons_item_date` (`September 28, 2025`)
-  and an `h3 a` linking to the sermon page.
+  and an `h3 a` linking to the sermon page. The date follows the site's WordPress date format;
+  the parser reads `F j, Y`, `Y-m-d`, `M j, Y`, `j F Y` and `j M Y`, and never guesses
+  a day-first or month-first numeric date such as `03/04/2025` (it counts as unreadable, so
+  E11 applies). Relative and protocol-relative links resolve against the page URL.
 - **Sermon pages** (`/sermons/<slug>/`) contain the mp3 in
   `<audio class="wp-audio-shortcode"><source type="audio/mpeg" src="…mp3?_=1">`. The
   `?type=listen` query is not needed. The page also shows the date in `.loud_sermon_date`.
@@ -499,7 +502,7 @@ Retry delays, poll intervals, and timeouts read an injected clock, so tests neve
 | E8 | REST API failure or pydantic validation failure, no cache | *Abort*, exit 3 | error |
 | E9 | Sermon references an unknown series/speaker/passage term id, or has no series | Exclude the sermon; catalog marked incomplete | error |
 | E10 | Sermon has more than one series or speaker | Use the first one the API lists | warning `multiple_terms` |
-| E11 | Series page fails, or a sermon is missing from it | Fall back to the sermon page's date | warning `date_fallback` |
+| E11 | Series page fails, a sermon is missing from it, or its listed date is unreadable (the message names the date text) | Fall back to the sermon page's date | warning `date_fallback` |
 | E12 | Fallback date also fails (fetch error or unparseable date) | Exclude the sermon; catalog marked incomplete | error |
 | E13 | Passage text matches no book | Keep it unparsed (§3) | warning `passage_unparsed` |
 | E14 | Sermon page has no `<audio>` source | Skip download; still index and archive the page | warning `no_audio` |
